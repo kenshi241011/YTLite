@@ -12,6 +12,11 @@ on:
         default: ""
         required: false
         type: string
+      liquid_glass_real:
+        description: "Activar Liquid Glass real de iOS 26 en toda la app (UIDesignRequiresCompatibility = false)"
+        default: true
+        required: false
+        type: boolean
 
 jobs:
   build:
@@ -87,6 +92,10 @@ jobs:
         if: ${{ inputs.ipa_url != '' }}
         run: |
           cp repo/LiquidGlassBar/packages/*.deb liquidglassbar.deb
+          if [ "${{ inputs.liquid_glass_real }}" = "true" ]; then
+            python3 repo/.github/scripts/enable_liquid_glass.py youtube.ipa youtube_lg.ipa
+            mv youtube_lg.ipa youtube.ipa
+          fi
           cyan -i youtube.ipa -o YouTubePlus_LiquidGlass.ipa -f liquidglassbar.deb
           unzip -l YouTubePlus_LiquidGlass.ipa | grep -i "LiquidGlassBar"
 

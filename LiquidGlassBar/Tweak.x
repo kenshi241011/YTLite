@@ -243,7 +243,8 @@ static void LGClearBarBackgrounds(YTPivotBarView *bar) {
         if (view.tag == kLGBarTag || [view isKindOfClass:%c(YTPivotBarItemView)]) continue;
 
         CGRect frame = [view convertRect:view.bounds toView:bar];
-        BOOL coversBar = CGRectGetWidth(frame) >= barSize.width - 2 && CGRectGetHeight(frame) >= barSize.height * 0.6;
+        // En algunas pestañas (como "Tú") el fondo de YouTube es más angosto que la barra: basta con que cubra la mitad.
+        BOOL coversBar = CGRectGetWidth(frame) >= barSize.width * 0.5 && CGRectGetHeight(frame) >= barSize.height * 0.6;
         if (coversBar) {
             if ([view isKindOfClass:[UIVisualEffectView class]]) view.hidden = YES;
             else if (view.backgroundColor != [UIColor clearColor] || view.layer.backgroundColor) {

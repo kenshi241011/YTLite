@@ -67,7 +67,8 @@ static NSDictionary *LGDefaults(void) {
             @"barVerticalInset": @4,
             @"bubbleInset": @4,
             @"shrinkScale": @0.9,
-            @"animationDuration": @0.3
+            @"animationDuration": @0.3,
+            @"debug": @NO
         };
     });
     return defaults;
@@ -231,6 +232,80 @@ static void LGUpdateBubble(YTPivotBarView *bar, BOOL animated) {
     bubble.hidden = NO;
 }
 
+// YouTube no pinta la barra con su propio color sino con vistas internas (o la vista que la contiene).
+// Se vuelven transparentes las que cubren casi toda la barra, para que se vea el vidrio.
+static void LGClearBarBackgrounds(YTPivotBarView *bar) {
+    CGSize barSize = bar.bounds.size;
+    NSMutableArray <UIView *> *stack = [bar.subviews mutableCopy];
+    while (stack.count) {
+        UIView *view = stack.lastObject;
+        [stack removeLastObject];
+        if (view.tag == kLGBarTag || [view isKindOfClass:%c(YTPivotBarItemView)]) continue;
+
+        CGRect frame = [view convertRect:view.bounds toView:bar];
+        BOOL coversBar = CGRectGetWidth(frame) >= barSize.width - 2 && CGRectGetHeight(frame) >= barSize.height * 0.6;
+        if (coversBar) {
+            if ([view isKindOfClass:[UIVisualEffectView class]]) view.hidden = YES;
+            else if (view.backgroundColor != [UIColor clearColor] || view.layer.backgroundColor) {
+                view.backgroundColor = [UIColor clearColor];
+                view.layer.backgroundColor = nil;
+            }
+        }
+        [stack addObjectsFromArray:view.subviews];
+    }
+
+    // Contenedores de la barra con casi el mismo tamaño (por ejemplo, barra + zona de la rayita de inicio).
+    UIView *ancestor = bar.superview;
+    for (NSInteger level = 0; ancestor && level < 3; level++, ancestor = ancestor.superview) {
+        CGSize size = ancestor.bounds.size;
+        if (fabs(size.width - barSize.width) > 2 || size.height > barSize.height + 100) break;
+        if (ancestor.backgroundColor != [UIColor clearColor]) ancestor.backgroundColor = [UIColor clearColor];
+        ancestor.layer.backgroundColor = nil;
+    }
+}
+
+#pragma mark - Diagnóstico
+
+static void LGDumpView(UIView *view, NSInteger depth, NSMutableString *out) {
+    if (depth > 6) return;
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    [view.backgroundColor getRed:&r green:&g blue:&b alpha:&a];
+    NSString *indent = [@"" stringByPaddingToLength:depth * 2 withString:@" " startingAtIndex:0];
+    [out appendFormat:@"%@%@ %@ bg=%.2f,%.2f,%.2f,%.2f%@ alpha=%.2f%@%@\n", indent, NSStringFromClass(view.class),
+        NSStringFromCGRect(view.frame), r, g, b, a, view.layer.backgroundColor ? @" layerBG" : @"", view.alpha,
+        view.hidden ? @" OCULTA" : @"", view.layer.sublayers.count > view.subviews.count ? @" +capas" : @""];
+    for (UIView *subview in view.subviews) LGDumpView(subview, depth + 1, out);
+}
+
+// Con "debug": true en config.json, copia la estructura de la barra al portapapeles y avisa,
+// para pegarla en un chat y poder ajustar el tweak sin adivinar.
+static void LGDebugDump(YTPivotBarView *bar) {
+    static BOOL done;
+    if (done || ![LGValue(@"debug") boolValue] || !bar.window) return;
+    done = YES;
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        NSMutableString *out = [NSMutableString stringWithString:@"LiquidGlassBar diagnóstico\nContenedores:\n"];
+        UIView *ancestor = bar.superview;
+        for (NSInteger i = 0; ancestor && i < 5; i++, ancestor = ancestor.superview) {
+            CGFloat r = 0, g = 0, b = 0, a = 0;
+            [ancestor.backgroundColor getRed:&r green:&g blue:&b alpha:&a];
+            [out appendFormat:@"  %@ %@ bg=%.2f,%.2f,%.2f,%.2f hijos=%lu\n", NSStringFromClass(ancestor.class),
+                NSStringFromCGRect(ancestor.frame), r, g, b, a, (unsigned long)ancestor.subviews.count];
+        }
+        [out appendString:@"Barra:\n"];
+        LGDumpView(bar, 0, out);
+        [UIPasteboard generalPasteboard].string = out;
+
+        UIViewController *top = bar.window.rootViewController;
+        while (top.presentedViewController) top = top.presentedViewController;
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LiquidGlassBar"
+            message:@"Copié la estructura de la barra. Pégala en WhatsApp y envíala." preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [top presentViewController:alert animated:YES completion:nil];
+    });
+}
+
 static void LGSetBarShrunk(BOOL shrunk) {
     YTPivotBarView *bar = gBar;
     if (!bar || gBarShrunk == shrunk) return;
@@ -266,6 +341,8 @@ static void LGSetBarShrunk(BOOL shrunk) {
     }
 
     if (self.backgroundColor != [UIColor clearColor]) self.backgroundColor = [UIColor clearColor];
+    LGClearBarBackgrounds(self);
+    LGDebugDump(self);
 
     UIVisualEffectView *capsule = LGGlassView(self, kLGBarTag, NO);
     if (self.subviews.firstObject != capsule) [self sendSubviewToBack:capsule];

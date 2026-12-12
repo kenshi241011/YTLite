@@ -22,6 +22,7 @@ el cambio se aplica **la siguiente vez que cierres y abras YouTube** (puede tard
 | `bubbleInset` | Margen de la burbuja dentro de la barra |
 | `shrinkScale` | Tamaño de la barra encogida (0.9 = 90 %) |
 | `animationDuration` | Duración de las animaciones en segundos (sin rebote) |
+| `debug` | Al abrir la app copia la estructura de la barra al portapapeles (para enviarla y ajustar el tweak) |
 
 Si algo se ve mal, pon esa clave en `false` y vuelve a abrir la app.
 Los cambios de código (no de estos valores) sí necesitan armar un IPA nuevo.

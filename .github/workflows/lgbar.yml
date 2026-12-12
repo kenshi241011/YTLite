@@ -1,0 +1,57 @@
+name: Compilar LiquidGlassBar
+
+on:
+  push:
+    paths:
+      - "LiquidGlassBar/**"
+      - ".github/workflows/lgbar.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Compilar el tweak
+    runs-on: ubuntu-latest
+    env:
+      THEOS: ${{ github.workspace }}/theos
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: repo
+
+      - name: Instalar dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential fakeroot rsync curl perl zip git libtinfo6 libplist-utils
+
+      - name: Restaurar Theos
+        id: theos
+        uses: actions/cache/restore@v5
+        with:
+          path: theos/
+          key: theos_linux_9bc7340_test-210562a
+
+      - name: Descargar Theos
+        if: ${{ steps.theos.outputs.cache-hit != 'true' }}
+        uses: actions/checkout@v6
+        with:
+          repository: theos/theos
+          ref: 9bc73406cf80b711ef4d02c15ff1dedc4478a275
+          path: theos
+          submodules: recursive
+
+      - name: Instalar toolchain y SDK
+        if: ${{ steps.theos.outputs.cache-hit != 'true' }}
+        run: |
+          curl -sL https://github.com/L1ghtmann/llvm-project/releases/download/test-210562a/iOSToolchain-$(uname -m).tar.xz | tar -xJf - -C $THEOS/toolchain/
+          git clone --quiet -n --depth=1 --filter=tree:0 https://github.com/theos/sdks/
+          cd sdks && git sparse-checkout set --no-cone iPhoneOS16.5.sdk && git checkout && mv *.sdk $THEOS/sdks
+
+      - name: Compilar
+        run: |
+          cd repo/LiquidGlassBar && make clean package DEBUG=0 FINALPACKAGE=1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: liquidglassbar
+          path: repo/LiquidGlassBar/packages/*.deb

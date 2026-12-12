@@ -1,0 +1,15 @@
+{
+  "enabled": true,
+  "bar": true,
+  "contentBehindBar": true,
+  "selectionBubble": true,
+  "shrinkOnScroll": true,
+  "topButtons": true,
+  "miniPlayer": true,
+  "sheets": true,
+  "barSideInset": 10,
+  "barVerticalInset": 4,
+  "bubbleInset": 4,
+  "shrinkScale": 0.9,
+  "animationDuration": 0.3
+}

@@ -6,11 +6,19 @@ on:
       - "LiquidGlassBar/**"
       - ".github/workflows/lgbar.yml"
   workflow_dispatch:
+    inputs:
+      ipa_url:
+        description: "URL de un IPA que YA tiene YouTube Plus (se le inyecta solo LiquidGlassBar). Vacío = solo compilar"
+        default: ""
+        required: false
+        type: string
 
 jobs:
   build:
     name: Compilar el tweak
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       THEOS: ${{ github.workspace }}/theos
 
@@ -55,3 +63,34 @@ jobs:
         with:
           name: liquidglassbar
           path: repo/LiquidGlassBar/packages/*.deb
+
+      - name: Descargar IPA
+        if: ${{ inputs.ipa_url != '' }}
+        run: |
+          wget "${{ inputs.ipa_url }}" --no-verbose --tries=3 --retry-connrefused -O youtube.ipa
+          file_type=$(file --mime-type -b youtube.ipa)
+          if [[ "$file_type" != "application/x-ios-app" && "$file_type" != "application/zip" ]]; then
+            echo "::error::El archivo no es un IPA válido. Tipo detectado: $file_type"
+            exit 1
+          fi
+          unzip -l youtube.ipa | grep -qi "Frameworks/YTLite.dylib\|YouTubePlus\|YTLite" || echo "::warning::No se encontró YouTube Plus dentro del IPA"
+
+      - name: Instalar cyan
+        if: ${{ inputs.ipa_url != '' }}
+        run: pipx install --force https://github.com/asdfzxcvbn/pyzule-rw/archive/740d3716dcd98c20c000f12cdb88f1f0b2a533a4.zip
+
+      - name: Inyectar LiquidGlassBar
+        if: ${{ inputs.ipa_url != '' }}
+        run: |
+          cp repo/LiquidGlassBar/packages/*.deb liquidglassbar.deb
+          cyan -i youtube.ipa -o YouTubePlus_LiquidGlass.ipa -f liquidglassbar.deb
+          unzip -l YouTubePlus_LiquidGlass.ipa | grep -i "LiquidGlassBar"
+
+      - name: Subir a Releases (borrador)
+        if: ${{ inputs.ipa_url != '' }}
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          tag_name: lgbar-${{ github.run_number }}
+          name: YouTube Plus + LiquidGlassBar (${{ github.run_number }})
+          files: YouTubePlus_LiquidGlass.ipa
+          draft: true

@@ -75,6 +75,10 @@ jobs:
           fi
           unzip -l youtube.ipa | grep -qi "Frameworks/YTLite.dylib\|YouTubePlus\|YTLite" || echo "::warning::No se encontró YouTube Plus dentro del IPA"
 
+      - name: Diagnóstico del IPA
+        if: ${{ inputs.ipa_url != '' }}
+        run: python3 repo/.github/scripts/ipa_info.py youtube.ipa
+
       - name: Instalar cyan
         if: ${{ inputs.ipa_url != '' }}
         run: pipx install --force https://github.com/asdfzxcvbn/pyzule-rw/archive/740d3716dcd98c20c000f12cdb88f1f0b2a533a4.zip

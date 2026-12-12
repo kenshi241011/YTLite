@@ -1,0 +1,9 @@
+Package: com.kenshi.liquidglassbar
+Name: LiquidGlassBar
+Version: 1.0.0
+Architecture: iphoneos-arm
+Description: Barra inferior de YouTube con estilo Liquid Glass (iOS 26+).
+Maintainer: kenshi241011
+Author: kenshi241011
+Section: Tweaks
+Depends: mobilesubstrate

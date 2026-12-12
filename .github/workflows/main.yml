@@ -39,6 +39,12 @@ on:
         required: true
         default: false
 
+      enable_lgbar:
+        description: "Integrate LiquidGlassBar (barra inferior Liquid Glass, iOS 26+)"
+        type: boolean
+        required: true
+        default: true
+
       enable_localization:
         description: "Update localization files from repo"
         type: boolean
@@ -96,11 +102,13 @@ jobs:
       - name: Hide sensitive inputs
         uses: levibostian/action-hide-sensitive-inputs@39cfbde19b3251728d2357dd0648172d1202c1ee # v1
         with:
-          exclude_inputs: bundle_id,display_name,enable_demc,enable_ryd,enable_ytabc,enable_youpip,enable_yq,enable_ytuhd,enable_localization,info_note,tweak_version
+          exclude_inputs: bundle_id,display_name,enable_lgbar,enable_demc,enable_ryd,enable_ytabc,enable_youpip,enable_yq,enable_ytuhd,enable_localization,info_note,tweak_version
 
       - uses: actions/checkout@v6
         with:
-          sparse-checkout: .github
+          sparse-checkout: |
+            .github
+            LiquidGlassBar
 
       - name: Build tweaks
         uses: ./.github/actions/build-tweaks
@@ -111,6 +119,7 @@ jobs:
           enable_ryd: ${{ inputs.enable_ryd }}
           enable_ytabc: ${{ inputs.enable_ytabc }}
           enable_demc: ${{ inputs.enable_demc }}
+          enable_lgbar: ${{ inputs.enable_lgbar }}
           enable_localization: ${{ inputs.enable_localization }}
           tweak_version: ${{ inputs.tweak_version }}
           tweak_url: ${{ inputs.tweak_url }}

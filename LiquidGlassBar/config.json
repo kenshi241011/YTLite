@@ -3,7 +3,7 @@
   "bar": true,
   "contentBehindBar": true,
   "selectionBubble": true,
-  "shrinkOnScroll": true,
+  "shrinkOnScroll": false,
   "topButtons": true,
   "miniPlayer": true,
   "sheets": true,
@@ -13,5 +13,7 @@
   "shrinkScale": 0.9,
   "animationDuration": 0.3,
   "debug": false,
-  "scrollEdgeBlur": false
+  "scrollEdgeBlur": false,
+  "nativeTabBar": true,
+  "tabTint": "FF0033"
 }

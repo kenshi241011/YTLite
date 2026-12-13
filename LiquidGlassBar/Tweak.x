@@ -29,6 +29,7 @@
 @interface YTPivotBarViewController : UIViewController
 - (NSString *)selectedPivotIdentifier;
 - (YTPivotBarView *)pivotBarView;
+- (void)selectItemWithPivotIdentifier:(NSString *)identifier;
 @end
 
 @interface YTAppViewController : UIViewController
@@ -59,7 +60,7 @@ static NSDictionary *LGDefaults(void) {
             @"bar": @YES,
             @"contentBehindBar": @YES,
             @"selectionBubble": @YES,
-            @"shrinkOnScroll": @YES,
+            @"shrinkOnScroll": @NO,
             @"topButtons": @YES,
             @"miniPlayer": @YES,
             @"sheets": @YES,
@@ -69,7 +70,8 @@ static NSDictionary *LGDefaults(void) {
             @"shrinkScale": @0.9,
             @"animationDuration": @0.3,
             @"debug": @NO,
-            @"scrollEdgeBlur": @NO
+            @"scrollEdgeBlur": @NO,
+            @"nativeTabBar": @YES
         };
     });
     return defaults;
@@ -100,7 +102,9 @@ static NSDictionary *LGSanitize(id json) {
     if (![json isKindOfClass:[NSDictionary class]]) return nil;
     NSMutableDictionary *clean = [NSMutableDictionary dictionary];
     [(NSDictionary *)json enumerateKeysAndObjectsUsingBlock:^(id key, id obj, BOOL *stop) {
-        if ([key isKindOfClass:[NSString class]] && [obj isKindOfClass:[NSNumber class]]) clean[key] = obj;
+        if (![key isKindOfClass:[NSString class]]) return;
+        if ([obj isKindOfClass:[NSNumber class]]) clean[key] = obj;
+        else if ([key isEqualToString:@"tabTint"] && [obj isKindOfClass:[NSString class]]) clean[key] = obj;
     }];
     return clean;
 }
@@ -126,6 +130,7 @@ static NSInteger const kLGBubbleTag = 0x4C4702;
 static NSInteger const kLGTopTag = 0x4C4703;
 static NSInteger const kLGMiniTag = 0x4C4704;
 static NSInteger const kLGSheetTag = 0x4C4705;
+static NSInteger const kLGNativeTag = 0x4C4706;
 static const void *kLGOriginalColorKey = &kLGOriginalColorKey;
 
 static __weak YTPivotBarView *gBar;
@@ -241,7 +246,7 @@ static void LGClearBarBackgrounds(YTPivotBarView *bar) {
     while (stack.count) {
         UIView *view = stack.lastObject;
         [stack removeLastObject];
-        if (view.tag == kLGBarTag || [view isKindOfClass:%c(YTPivotBarItemView)]) continue;
+        if (view.tag == kLGBarTag || view.tag == kLGNativeTag || [view isKindOfClass:%c(YTPivotBarItemView)]) continue;
 
         CGRect frame = [view convertRect:view.bounds toView:bar];
         // En algunas pestañas (como "Tú") el fondo de YouTube es más angosto que la barra: basta con que cubra la mitad.
@@ -321,6 +326,160 @@ static void LGSetBarShrunk(BOOL shrunk) {
     });
 }
 
+#pragma mark - Barra nativa de iOS 26 (UITabBar)
+
+// La misma barra de pestañas que usan las apps de Apple (y Expo): iOS dibuja el vidrio y la animación líquida.
+// Los botones de YouTube quedan invisibles debajo y se pulsan por código al elegir una pestaña.
+
+static const void *kLGItemIdKey = &kLGItemIdKey;
+static const void *kLGIdsKey = &kLGIdsKey;
+
+static NSString *LGIdentifier(YTPivotBarItemView *item) {
+    NSString *identifier = [item respondsToSelector:@selector(renderer)] ? [item.renderer pivotIdentifier] : nil;
+    return identifier ?: @"";
+}
+
+static UIImage *LGSymbol(NSString *identifier, BOOL selected) {
+    NSDictionary *map = @{
+        @"FEwhat_to_watch": @"house",
+        @"FEshorts": @"play.rectangle.on.rectangle",
+        @"FEsubscriptions": @"play.square.stack",
+        @"FElibrary": @"person.crop.circle",
+        @"FEyou": @"person.crop.circle",
+        @"FEexplore": @"safari",
+        @"FEuploads": @"plus.circle"
+    };
+    NSString *name = map[identifier] ?: @"circle";
+    UIImage *image = selected ? [UIImage systemImageNamed:[name stringByAppendingString:@".fill"]] : nil;
+    return image ?: [UIImage systemImageNamed:name];
+}
+
+static NSString *LGTitle(YTPivotBarItemView *item, NSString *identifier) {
+    NSString *title = [item respondsToSelector:@selector(navigationButton)] ? item.navigationButton.currentTitle : nil;
+    if (title.length) return title;
+    NSDictionary *fallback = @{
+        @"FEwhat_to_watch": @"Principal", @"FEshorts": @"Shorts", @"FEsubscriptions": @"Suscripciones",
+        @"FElibrary": @"Tú", @"FEyou": @"Tú", @"FEexplore": @"Explorar", @"FEuploads": @"Subir"
+    };
+    return fallback[identifier] ?: @"";
+}
+
+static UIColor *LGTint(void) {
+    NSString *hex = [LGConfig[@"tabTint"] isKindOfClass:[NSString class]] ? LGConfig[@"tabTint"] : @"FF0033";
+    hex = [hex stringByReplacingOccurrencesOfString:@"#" withString:@""];
+    unsigned int value = 0;
+    if (hex.length != 6 || ![[NSScanner scannerWithString:hex] scanHexInt:&value]) value = 0xFF0033;
+    return [UIColor colorWithRed:((value >> 16) & 0xFF) / 255.0 green:((value >> 8) & 0xFF) / 255.0 blue:(value & 0xFF) / 255.0 alpha:1];
+}
+
+static NSArray <YTPivotBarItemView *> *LGSortedItems(YTPivotBarView *bar) {
+    NSMutableArray <YTPivotBarItemView *> *items = [NSMutableArray array];
+    LGCollectItems(bar, items);
+    [items sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
+        CGFloat xa = [a convertPoint:CGPointZero toView:bar].x, xb = [b convertPoint:CGPointZero toView:bar].x;
+        return xa < xb ? NSOrderedAscending : (xa > xb ? NSOrderedDescending : NSOrderedSame);
+    }];
+    return items;
+}
+
+@interface LGTabBarDelegate : NSObject <UITabBarDelegate>
+@property (nonatomic, weak) YTPivotBarView *bar;
+@end
+
+@implementation LGTabBarDelegate
+- (void)tabBar:(UITabBar *)tabBar didSelectItem:(UITabBarItem *)tabItem {
+    NSString *identifier = objc_getAssociatedObject(tabItem, kLGItemIdKey);
+    YTPivotBarView *bar = self.bar;
+    if (!identifier || !bar) return;
+
+    // Pulsa el botón original de YouTube: así se comporta igual (cambiar de pestaña, volver arriba, etc.).
+    for (YTPivotBarItemView *item in LGSortedItems(bar)) {
+        if ([LGIdentifier(item) isEqualToString:identifier] && [item respondsToSelector:@selector(navigationButton)] && item.navigationButton) {
+            [item.navigationButton sendActionsForControlEvents:UIControlEventTouchUpInside];
+            return;
+        }
+    }
+    YTPivotBarViewController *controller = LGBarController(bar);
+    if ([controller respondsToSelector:@selector(selectItemWithPivotIdentifier:)]) [controller selectItemWithPivotIdentifier:identifier];
+}
+@end
+
+static LGTabBarDelegate *LGSharedDelegate(void) {
+    static LGTabBarDelegate *delegate;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ delegate = [LGTabBarDelegate new]; });
+    return delegate;
+}
+
+static UITabBar *LGNativeBar(YTPivotBarView *bar) {
+    for (UIView *subview in bar.subviews) {
+        if (subview.tag == kLGNativeTag && [subview isKindOfClass:[UITabBar class]]) return (UITabBar *)subview;
+    }
+    return nil;
+}
+
+static void LGSyncNativeSelection(YTPivotBarView *bar) {
+    UITabBar *tabBar = LGNativeBar(bar);
+    if (!tabBar) return;
+
+    YTPivotBarViewController *controller = LGBarController(bar);
+    NSString *selected = [controller respondsToSelector:@selector(selectedPivotIdentifier)] ? [controller selectedPivotIdentifier] : nil;
+    if (!selected) {
+        for (YTPivotBarItemView *item in LGSortedItems(bar)) {
+            if ([item respondsToSelector:@selector(navigationButton)] && item.navigationButton.isSelected) selected = LGIdentifier(item);
+        }
+    }
+    for (UITabBarItem *tabItem in tabBar.items) {
+        if ([objc_getAssociatedObject(tabItem, kLGItemIdKey) isEqualToString:selected] && tabBar.selectedItem != tabItem) {
+            tabBar.selectedItem = tabItem;
+        }
+    }
+}
+
+// Devuelve YES si la barra nativa está activa (y ya se colocó).
+static BOOL LGUpdateNativeBar(YTPivotBarView *bar) {
+    UITabBar *tabBar = LGNativeBar(bar);
+    NSArray <YTPivotBarItemView *> *ytItems = LGSortedItems(bar);
+
+    if (!LGOn(@"nativeTabBar") || ytItems.count == 0) {
+        if (tabBar) {
+            [tabBar removeFromSuperview];
+            for (YTPivotBarItemView *item in ytItems) item.alpha = 1;
+        }
+        return NO;
+    }
+
+    if (!tabBar) {
+        tabBar = [[UITabBar alloc] initWithFrame:bar.bounds];
+        tabBar.tag = kLGNativeTag;
+        tabBar.delegate = LGSharedDelegate();
+        [bar addSubview:tabBar];
+    }
+    LGSharedDelegate().bar = bar;
+
+    NSMutableArray <NSString *> *ids = [NSMutableArray array];
+    for (YTPivotBarItemView *item in ytItems) [ids addObject:LGIdentifier(item)];
+    if (![objc_getAssociatedObject(tabBar, kLGIdsKey) isEqualToArray:ids]) {
+        NSMutableArray <UITabBarItem *> *tabItems = [NSMutableArray array];
+        for (NSUInteger i = 0; i < ytItems.count; i++) {
+            UITabBarItem *tabItem = [[UITabBarItem alloc] initWithTitle:LGTitle(ytItems[i], ids[i])
+                                                                  image:LGSymbol(ids[i], NO)
+                                                          selectedImage:LGSymbol(ids[i], YES)];
+            objc_setAssociatedObject(tabItem, kLGItemIdKey, ids[i], OBJC_ASSOCIATION_COPY_NONATOMIC);
+            [tabItems addObject:tabItem];
+        }
+        [tabBar setItems:tabItems animated:NO];
+        objc_setAssociatedObject(tabBar, kLGIdsKey, [ids copy], OBJC_ASSOCIATION_COPY_NONATOMIC);
+    }
+
+    for (YTPivotBarItemView *item in ytItems) item.alpha = 0;
+    tabBar.tintColor = LGTint();
+    tabBar.frame = bar.bounds;
+    if (bar.subviews.lastObject != tabBar) [bar bringSubviewToFront:tabBar];
+    LGSyncNativeSelection(bar);
+    return YES;
+}
+
 %hook YTPivotBarView
 
 // Guarda el color original de YouTube y lo deja transparente mientras el vidrio esté activo.
@@ -346,6 +505,11 @@ static void LGSetBarShrunk(BOOL shrunk) {
     LGClearBarBackgrounds(self);
     LGDebugDump(self);
 
+    if (LGUpdateNativeBar(self)) {
+        LGRemoveGlass(self, kLGBarTag);
+        return;
+    }
+
     UIVisualEffectView *capsule = LGGlassView(self, kLGBarTag, NO);
     if (self.subviews.firstObject != capsule) [self sendSubviewToBack:capsule];
 
@@ -368,7 +532,9 @@ static void LGSetBarShrunk(BOOL shrunk) {
     %orig;
     if (!LGOn(@"bar")) return;
     YTPivotBarView *bar = [self respondsToSelector:@selector(pivotBarView)] ? [self pivotBarView] : gBar;
-    if (bar) LGUpdateBubble(bar, YES);
+    if (!bar) return;
+    if (LGNativeBar(bar)) LGSyncNativeSelection(bar);
+    else LGUpdateBubble(bar, YES);
 }
 
 %end

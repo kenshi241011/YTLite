@@ -11,6 +11,8 @@ el cambio se aplica **la siguiente vez que cierres y abras YouTube** (puede tard
 |---|---|
 | `enabled` | Apaga o enciende todo el tweak |
 | `bar` | Barra inferior de vidrio |
+| `nativeTabBar` | Usa la barra nativa de iOS 26 (la de las apps de Apple, con la animación líquida). En `false` vuelve a la cápsula propia |
+| `tabTint` | Color de la pestaña elegida en hexadecimal (por ejemplo `"FF0033"` rojo YouTube) |
 | `contentBehindBar` | Los videos pasan por detrás de la barra |
 | `selectionBubble` | Burbuja de vidrio en la pestaña elegida |
 | `shrinkOnScroll` | La barra se encoge al bajar |

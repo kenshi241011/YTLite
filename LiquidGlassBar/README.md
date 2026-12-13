@@ -22,6 +22,7 @@ el cambio se aplica **la siguiente vez que cierres y abras YouTube** (puede tard
 | `bubbleInset` | Margen de la burbuja dentro de la barra |
 | `shrinkScale` | Tamaño de la barra encogida (0.9 = 90 %) |
 | `animationDuration` | Duración de las animaciones en segundos (sin rebote) |
+| `scrollEdgeBlur` | Desenfoque automático de iOS 26 debajo de las listas (tapa la cápsula) |
 | `debug` | Al abrir la app copia la estructura de la barra al portapapeles (para enviarla y ajustar el tweak) |
 
 Si algo se ve mal, pon esa clave en `false` y vuelve a abrir la app.

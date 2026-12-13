@@ -68,7 +68,8 @@ static NSDictionary *LGDefaults(void) {
             @"bubbleInset": @4,
             @"shrinkScale": @0.9,
             @"animationDuration": @0.3,
-            @"debug": @NO
+            @"debug": @NO,
+            @"scrollEdgeBlur": @NO
         };
     });
     return defaults;
@@ -425,6 +426,17 @@ static void LGSetBarShrunk(BOOL shrunk) {
 #pragma mark - Encoger la barra al bajar
 
 %hook UIScrollView
+
+// iOS 26 pone un desenfoque automático en el borde inferior de las listas que tapa la cápsula.
+// Se apaga salvo que config.json pida "scrollEdgeBlur": true.
+- (void)didMoveToWindow {
+    %orig;
+    if (!self.window || !LGOn(@"bar") || [LGValue(@"scrollEdgeBlur") boolValue]) return;
+    if ([self respondsToSelector:NSSelectorFromString(@"bottomEdgeEffect")]) {
+        id effect = [self valueForKey:@"bottomEdgeEffect"];
+        if ([effect respondsToSelector:NSSelectorFromString(@"setHidden:")]) [effect setValue:@YES forKey:@"hidden"];
+    }
+}
 
 - (void)setContentOffset:(CGPoint)offset {
     CGFloat previous = self.contentOffset.y;

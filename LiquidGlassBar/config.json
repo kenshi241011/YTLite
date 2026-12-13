@@ -15,5 +15,6 @@
   "debug": false,
   "scrollEdgeBlur": false,
   "nativeTabBar": true,
+  "nativeSideInset": 16,
   "tabTint": "FF0033"
 }

@@ -135,6 +135,7 @@ static NSInteger const kLGNativeTag = 0x4C4706;
 static const void *kLGOriginalColorKey = &kLGOriginalColorKey;
 
 static __weak YTPivotBarView *gBar;
+static void LGKeepBarAboveContent(void);
 static BOOL gBarShrunk;
 
 static UIVisualEffectView *LGGlassView(UIView *host, NSInteger tag, BOOL interactive) {
@@ -377,6 +378,65 @@ static UIColor *LGTint(void) {
     return [UIColor colorWithRed:((value >> 16) & 0xFF) / 255.0 green:((value >> 8) & 0xFF) / 255.0 blue:(value & 0xFF) / 255.0 alpha:1];
 }
 
+// Busca la foto de perfil dentro del botón original de "Tú": la imagen de mayor resolución.
+static UIImage *LGFindAvatar(UIView *root) {
+    UIImage *best = nil;
+    CGFloat bestPixels = 0;
+    NSMutableArray <UIView *> *stack = [NSMutableArray arrayWithObject:root];
+    while (stack.count) {
+        UIView *view = stack.lastObject;
+        [stack removeLastObject];
+        UIImage *image = nil;
+        if ([view isKindOfClass:[UIImageView class]]) image = ((UIImageView *)view).image;
+        else if ([view isKindOfClass:[UIButton class]]) image = ((UIButton *)view).currentImage;
+        CGFloat pixels = image.size.width * image.scale;
+        if (image && image.renderingMode != UIImageRenderingModeAlwaysTemplate && pixels > bestPixels) {
+            best = image;
+            bestPixels = pixels;
+        }
+        [stack addObjectsFromArray:view.subviews];
+    }
+    return bestPixels >= 40 ? best : nil;
+}
+
+static UIImage *LGCircleImage(UIImage *image, UIColor *ring) {
+    CGFloat size = 26;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(size, size)];
+    UIImage *result = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        CGRect rect = CGRectMake(0, 0, size, size);
+        CGRect photo = ring ? CGRectInset(rect, 2.5, 2.5) : rect;
+        if (ring) {
+            [ring setStroke];
+            UIBezierPath *border = [UIBezierPath bezierPathWithOvalInRect:CGRectInset(rect, 0.75, 0.75)];
+            border.lineWidth = 1.5;
+            [border stroke];
+        }
+        [[UIBezierPath bezierPathWithOvalInRect:photo] addClip];
+        [image drawInRect:photo];
+    }];
+    return [result imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+}
+
+static const void *kLGAvatarKey = &kLGAvatarKey;
+
+static void LGUpdateAvatar(UITabBar *tabBar, NSArray <YTPivotBarItemView *> *ytItems) {
+    for (YTPivotBarItemView *item in ytItems) {
+        NSString *identifier = LGIdentifier(item);
+        if (![identifier isEqualToString:@"FElibrary"] && ![identifier isEqualToString:@"FEyou"]) continue;
+
+        UIImage *avatar = LGFindAvatar(item);
+        if (!avatar) return;
+        for (UITabBarItem *tabItem in tabBar.items) {
+            if (![objc_getAssociatedObject(tabItem, kLGItemIdKey) isEqualToString:identifier]) continue;
+            if (objc_getAssociatedObject(tabItem, kLGAvatarKey) == avatar) return;
+            objc_setAssociatedObject(tabItem, kLGAvatarKey, avatar, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            tabItem.image = LGCircleImage(avatar, nil);
+            tabItem.selectedImage = LGCircleImage(avatar, LGTint());
+        }
+        return;
+    }
+}
+
 static NSArray <YTPivotBarItemView *> *LGSortedItems(YTPivotBarView *bar) {
     NSMutableArray <YTPivotBarItemView *> *all = [NSMutableArray array];
     LGCollectItems(bar, all);
@@ -507,6 +567,7 @@ static BOOL LGUpdateNativeBar(YTPivotBarView *bar) {
     LGCollectItems(bar, allItems);
     for (YTPivotBarItemView *item in allItems) item.alpha = 0;
     tabBar.tintColor = LGTint();
+    LGUpdateAvatar(tabBar, ytItems);
 
     // 4) Barra flotante con márgenes a los lados, como la de las apps de Apple.
     CGFloat inset = LGFloat(@"nativeSideInset");
@@ -575,6 +636,7 @@ static BOOL LGUpdateNativeBar(YTPivotBarView *bar) {
     if (!LGOn(@"bar")) return;
     YTPivotBarView *bar = [self respondsToSelector:@selector(pivotBarView)] ? [self pivotBarView] : gBar;
     if (!bar) return;
+    dispatch_async(dispatch_get_main_queue(), ^{ LGKeepBarAboveContent(); });
     if (LGNativeBar(bar)) LGSyncNativeSelection(bar);
     else LGUpdateBubble(bar, YES);
 }
@@ -583,6 +645,47 @@ static BOOL LGUpdateNativeBar(YTPivotBarView *bar) {
 
 #pragma mark - Contenido por detrás de la barra
 
+static __weak UIView *gBarContainer;
+static __weak UIView *gBarLevel;
+
+// Vistas que sí deben quedar por encima de la barra (reproductor, mini reproductor, menús, avisos).
+static BOOL LGIsOverlayView(UIView *view) {
+    NSArray *keys = @[@"Watch", @"Player", @"MiniBar", @"Overlay", @"Engagement", @"Sheet", @"Dialog", @"Alert", @"Toast", @"Snackbar", @"Popover", @"Panel"];
+    NSString *viewName = NSStringFromClass(view.class);
+    NSString *ownerName = [view.nextResponder isKindOfClass:[UIViewController class]] ? NSStringFromClass(view.nextResponder.class) : @"";
+    for (NSString *key in keys) {
+        if ([viewName rangeOfString:key].location != NSNotFound || [ownerName rangeOfString:key].location != NSNotFound) return YES;
+    }
+    return NO;
+}
+
+// Al cambiar de pestaña YouTube pone la pantalla nueva encima de la barra: la barra se vuelve a subir,
+// pero solo por encima del contenido, nunca por encima del reproductor ni de los menús.
+static void LGKeepBarAboveContent(void) {
+    UIView *container = gBarContainer, *level = gBarLevel;
+    if (!container || !level || level.superview != container) return;
+
+    NSArray <UIView *> *subviews = container.subviews;
+    NSUInteger levelIndex = [subviews indexOfObject:level];
+    UIView *topContent = nil;
+    for (NSUInteger i = levelIndex + 1; i < subviews.count; i++) {
+        UIView *view = subviews[i];
+        if (view.hidden || LGIsOverlayView(view)) continue;
+        BOOL contentLike = CGRectGetWidth(view.frame) >= CGRectGetWidth(container.bounds) - 1 && CGRectGetHeight(view.frame) > 200;
+        if (contentLike && CGRectIntersectsRect(view.frame, level.frame)) topContent = view;
+    }
+    if (topContent) [container insertSubview:level aboveSubview:topContent];
+}
+
+%hook UIView
+- (void)didAddSubview:(UIView *)subview {
+    %orig;
+    if (self == gBarContainer && subview != gBarLevel) {
+        dispatch_async(dispatch_get_main_queue(), ^{ LGKeepBarAboveContent(); });
+    }
+}
+%end
+
 %hook YTAppViewController
 
 - (void)viewDidLayoutSubviews {
@@ -590,6 +693,7 @@ static BOOL LGUpdateNativeBar(YTPivotBarView *bar) {
 
     YTPivotBarView *bar = gBar;
     if (!LGOn(@"bar") || !LGOn(@"contentBehindBar") || !bar || bar.hidden || !bar.window) return;
+    LGKeepBarAboveContent();
 
     // Sube desde la barra hasta encontrar la vista de contenido que termina justo encima de ella,
     // la estira hasta el borde inferior de la pantalla y deja la barra por encima.
@@ -608,7 +712,10 @@ static BOOL LGUpdateNativeBar(YTPivotBarView *bar) {
             CGFloat extra = CGRectGetMaxY(container.bounds) - CGRectGetMaxY(frame);
             frame.size.height += extra;
             sibling.frame = frame;
-            [container bringSubviewToFront:level];
+            gBarContainer = container;
+            gBarLevel = level;
+            if (!LGIsOverlayView(sibling)) [container insertSubview:level aboveSubview:sibling];
+            LGKeepBarAboveContent();
 
             // Margen para que lo último de las listas no quede tapado por la barra.
             UIResponder *owner = sibling.nextResponder;
